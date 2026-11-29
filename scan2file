@@ -15,6 +15,7 @@ OverviewThumbWidth=26	# Width of one page thumbnail in the text overview
 OverviewThumbHeight=18	# Height of one page thumbnail (26x18 keeps A4 proportions)
 OverviewMode='auto'		# auto | graphics | window | text | off (see --overview)
 OcrThreads=0			# Pages OCRed in parallel; 0 = one per CPU (pdfsandwich's guess)
+ColorJpegQuality=85		# JPEG quality for colour PDFs written by -m scan -c
 
 import argparse
 from subprocess import Popen, PIPE, STDOUT, DEVNULL
@@ -1370,10 +1371,16 @@ def main():
 
 		# PNM carries no resolution, so without -density magick assumes 72 dpi
 		# and a 300 dpi A4 scan becomes a 34x48 inch page (pdfsandwich then
-		# clamps it to A3). Group4 keeps the B/W PDF small; colour stays as is.
+		# clamps it to A3). Group4 keeps the B/W PDF small.
+		# Colour goes uncompressed into the PDF: 26 MB for one A4 page at 300
+		# dpi. As the final output of -m scan that gets JPEG. Before OCR it is
+		# left lossless: pdfsandwich re-rasterizes and JPEG-encodes it anyway,
+		# so compressing here would only add a second generation of artefacts.
 		page_files = ['-density', str(args.resolution), '-units', 'PixelsPerInch']
 		if not args.color:
 			page_files.extend(['-compress', 'Group4'])
+		elif args.mode == 'scan':
+			page_files.extend(['-compress', 'JPEG', '-quality', str(ColorJpegQuality)])
 		page_files.extend(p.preview for p in pages)
 
 		if args.mode == 'scanocr':

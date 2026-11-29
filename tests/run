@@ -150,9 +150,14 @@ def pipe_scenarios(root, pages):
 	   ['-o', 'I', '-mu'], ['', 'q', ''],
 	   expect=[r'OCRing', r'100%.*done', r'Output:.*I\.pdf'])
 
-	go('colour mode',
-	   ['-o', 'J', '-c', '-m', 'scan'], [''],
-	   expect=[r'--mode Color', r'Output:'], reject=[r'thr \d'])
+	work = go('colour mode',
+	          ['-o', 'J', '-c', '-m', 'scan'], [''],
+	          expect=[r'--mode Color', r'Output:'], reject=[r'thr \d'])
+	# Uncompressed, one colour A4 page at 300 dpi came out as 26 MB
+	images = subprocess.run(['pdfimages', '-list', os.path.join(work, 'J.pdf')],
+	                        capture_output=True, text=True).stdout
+	check('colour scan-only PDF is JPEG-compressed', images, 0,
+	      expect=[r'\bjpeg\b'])
 
 	# Without a threshold the paper noise alone is well above BlankInkPercent,
 	# so the blank warning never fired in colour mode.
