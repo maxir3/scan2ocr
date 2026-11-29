@@ -1118,7 +1118,9 @@ def review_page(page, args, label, multi, can_go_back=False, pages=None):
 				render_page_preview(page, label, args.overview)
 			redraw = False
 
-			if viewer is None and want_viewer:
+			# poll(): a viewer the user has closed is still a Popen object,
+			# and [v] must bring it back
+			if want_viewer and (viewer is None or viewer.poll() is not None):
 				viewer = show_image(page.preview)
 
 			bits = []

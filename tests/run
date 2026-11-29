@@ -283,16 +283,20 @@ def pty_scenarios(root, pages):
 	   reject=[r'(?s)(\[Enter\] keep.*){3}'])
 
 	print('\npty scenarios: image viewer is opened only on demand')
-	for name, args, keys, expected_opens in [
-		('viewer stays closed without [v]', ['-m', 'scan'], [b'\r'], 0),
-		('[v] opens the viewer', ['-m', 'scan'], [b'v', b'\r'], 1),
+	for name, args, keys, expected_opens, extra in [
+		('viewer stays closed without [v]', ['-m', 'scan'], [b'\r'], 0, None),
+		('[v] opens the viewer', ['-m', 'scan'], [b'v', b'\r'], 1, None),
 		('--overview off opens it automatically',
-		 ['-m', 'scan', '--overview', 'off'], [b'\r'], 1),
+		 ['-m', 'scan', '--overview', 'off'], [b'\r'], 1, None),
+		# The dead viewer process stayed in the variable, so [v] did nothing
+		# once the user had closed the window themselves.
+		('[v] reopens a viewer the user has closed',
+		 ['-m', 'scan'], [b'v', b'v', b'\r'], 2, {'FEH_EXIT_AT_ONCE': '1'}),
 	]:
 		work = os.path.join(root, 'feh_' + re.sub(r'\W+', '_', name))
 		os.makedirs(work, exist_ok=True)
 		log = os.path.join(work, 'feh.log')
-		env = make_env(work, pages, feh_log=log)
+		env = make_env(work, pages, feh_log=log, extra=extra)
 		# key_delay: give the viewer stub time to start and write its log
 		# before the script terminates it again
 		run_pty(['-o', 'V'] + args, keys, work, env, key_delay=0.8)

@@ -2,4 +2,6 @@
 # Stand-in for the image viewer. Records that it was opened and then blocks,
 # so close_viewer() actually has something to terminate.
 echo "feh opened: $*" >> "${FEH_LOG:-/dev/null}"
+# FEH_EXIT_AT_ONCE: behave as if the user closed the window right away
+[[ -n "$FEH_EXIT_AT_ONCE" ]] && exit 0
 sleep 30
