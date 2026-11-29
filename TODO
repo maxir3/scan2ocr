@@ -1,18 +1,5 @@
 # TODO / Ideas
 
-## Move configuration out of the script (deferred, idea for later)
-
-The configuration variables live in the header of `scan2file` (device,
-AdditionalScanOptions, SaveFormat*, TempFormat, OllamaModel, Threshold,
-BlankInkPercent). Anyone who adjusts them edits the script itself, so every
-`git pull` collides with the local changes.
-
-Idea: read values from `~/.config/scan2file.conf` (plain key=value, or INI
-via configparser); the values in the script header stay as defaults.
-Precedence: default < config file < command-line option.
-The script can then be updated via git without losing one's own
-configuration.
-
 ## Open
 
 - OCR-only mode (`-m ocr`) is not implemented. `ocrscript` rebuilds the same
@@ -42,3 +29,8 @@ configuration.
   chafa calls, `-p/--progress/--no-progress` via BooleanOptionalAction,
   `ocr()` reports the exit code on failure, `output_file_exists` in
   snake_case.
+
+## Done (2026-11-29)
+
+- Configuration moved out of the script header into
+  `~/.config/scan2file.conf`; the header keeps the defaults.

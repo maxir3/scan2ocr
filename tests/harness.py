@@ -61,6 +61,9 @@ def build_pages(directory, count=16):
 def make_env(workdir, pages_dir, fail_on=None, feh_log=None, extra=None):
 	env = dict(os.environ)
 	env['PATH'] = FAKEBIN + os.pathsep + env.get('PATH', '')
+	# Never the user's own ~/.config/scan2file.conf: a local device name or
+	# threshold there would change what every scenario sees
+	env['SCAN2FILE_CONFIG'] = os.path.join(workdir, 'scan2file.conf')
 	env['FAKE_SCAN_DIR'] = pages_dir
 	env['FAKE_SCAN_COUNTER'] = os.path.join(workdir, 'counter')
 	env['COLUMNS'] = '132'

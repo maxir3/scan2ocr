@@ -25,23 +25,25 @@ A CLI toolset for scanning documents, converting them to black-and-white PDFs, a
 
 ## Configuration (scan2file)
 
-At the top of `scan2file`, edit these variables before use:
+Defaults live in the header of `scan2file`; `load_config()` reads `~/.config/scan2file.conf` (`$XDG_CONFIG_HOME`, or `$SCAN2FILE_CONFIG`) over them at import time, before argparse takes `Threshold` and `OverviewMode` as its defaults. Precedence: header < config file < command line. Format is `key = value`, keys are the variable names in any case, each value takes the type of its default (wrong type → exit with file:line, unknown key → warning).
 
-```python
-device = 'dsseries'          # SANE device name; run `scanimage -L` to find yours
-AdditionalScanOptions = '--mode Gray'  # Gray | Lineart | Color
-TempFormat = 'pnm'           # intermediate image format
-SaveFormatScanOnly = 'pdf'
-SaveFormatOCR = 'pdf'
-OllamaModel = 'mistral'      # ollama model for --llm; set to '' to disable
-Threshold = 65               # default B/W threshold in percent; override with -t
-BlankInkPercent = 0.1        # pages below this ink coverage are flagged as blank
-OverviewMode = 'auto'        # default for --overview: auto|graphics|window|text|off
-OcrThreads = 0               # pages OCRed in parallel; 0 = one per CPU (pdfsandwich's guess)
-ColorJpegQuality = 85        # JPEG quality of colour PDFs from -m scan -c
+```ini
+# ~/.config/scan2file.conf  (or the file named by $SCAN2FILE_CONFIG)
+device = dsseries                 # SANE device name; run `scanimage -L` to find yours
+AdditionalScanOptions = --mode Gray   # Gray | Lineart | Color
+Threshold = 65                    # default B/W threshold in percent; override with -t
+BlankInkPercent = 0.1             # pages below this ink coverage are flagged as blank
+OverviewMode = auto               # default for --overview: auto|graphics|window|text|off
+OcrThreads = 0                    # pages OCRed in parallel; 0 = one per CPU
+ColorJpegQuality = 85             # JPEG quality of colour PDFs from -m scan -c
+OllamaModel = mistral             # ollama model for --llm; empty to disable
+OllamaURL = http://localhost:11434
+SaveFormatScanOnly = pdf
+SaveFormatOCR = pdf
+TempFormat = pnm                  # intermediate image format
 ```
 
-Moving this into `~/.config/scan2file.conf` is a deferred idea — see `TODO`.
+The test harness always sets `SCAN2FILE_CONFIG` to a file in the scenario's work directory, so a real config on the machine cannot change what the tests see.
 
 ## Usage
 
@@ -187,4 +189,3 @@ See `TODO` for the full list and deferred ideas.
 
 - OCR-only mode (`-m ocr`) in scan2file is not implemented (exits with status 1)
 - ADF (automatic document feeder) multi-page not supported
-- Configuration still lives in the script header, not in a config file

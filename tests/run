@@ -250,6 +250,31 @@ def pipe_scenarios(root, pages):
 		      % (len(during), len(left), proc.returncode), 0,
 		      expect=[r'during run: 1, left: 0, exit [1-9]'])
 
+	print('\nconfiguration file')
+
+	def with_config(name, config, args, keys, **kw):
+		work = os.path.join(root, 'conf_' + re.sub(r'\W+', '_', name))
+		os.makedirs(work, exist_ok=True)
+		env = make_env(work, pages)
+		with open(env['SCAN2FILE_CONFIG'], 'w') as fh:
+			fh.write(config)
+		text, code = run_pipe(args, keys, work, env)
+		check(name, text, code, **kw)
+
+	with_config('config file overrides the defaults',
+	            '# local setup\ndevice = "epson:usb"\nthreshold = 40   # darker\n',
+	            ['-o', 'C1', '-m', 'scan'], [''],
+	            expect=[r'Device: epson:usb', r'thr 40%', r'Output:'], exit_code=0)
+	with_config('command line wins over the config file',
+	            'Threshold = 40\n', ['-o', 'C2', '-m', 'scan', '-t', '55'], [''],
+	            expect=[r'thr 55%'], exit_code=0)
+	with_config('config file: a value of the wrong type is an error',
+	            'Threshold = dark\n', ['-o', 'C3', '-m', 'scan'], [],
+	            expect=[r'scan2file\.conf:1: Threshold must be a whole number'], exit_code=1)
+	with_config('config file: an unknown key is only a warning',
+	            'Colour = yes\n', ['-o', 'C4', '-m', 'scan'], [''],
+	            expect=[r'unknown setting .Colour', r'Output:'], exit_code=0)
+
 	print('\nargument and error handling')
 	for name, args, expect in [
 		('rejects an empty output name', ['-o', '', '-m', 'scan'],

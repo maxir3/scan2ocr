@@ -49,19 +49,30 @@ pulled), a one-line message says so. `OllamaModel = ''` disables it entirely.
 
 # Configuration
 
-At the top of `scan2file`, edit these variables:
+Put your settings in `~/.config/scan2file.conf` (respects `$XDG_CONFIG_HOME`;
+`$SCAN2FILE_CONFIG` names another file). Every line is optional; the defaults
+live in the header of `scan2file`, and command-line options win over both, so
+the script can be updated with `git pull` without losing your setup.
 
-```python
-device = 'dsseries'           # SANE device name; run `scanimage -L` to find yours
-AdditionalScanOptions = '--mode Gray'  # Gray | Lineart | Color
-TempFormat = 'pnm'            # intermediate image format
-SaveFormatScanOnly = 'pdf'
-SaveFormatOCR = 'pdf'
-OllamaModel = 'mistral'       # ollama model for --llm; set to '' to disable
-Threshold = 65                # default B/W threshold in percent; override with -t
-BlankInkPercent = 0.1         # pages below this ink coverage are flagged as blank
-OverviewMode = 'auto'         # default for --overview: auto|graphics|window|text|off
+```ini
+# ~/.config/scan2file.conf  (or the file named by $SCAN2FILE_CONFIG)
+device = dsseries                 # SANE device name; run `scanimage -L` to find yours
+AdditionalScanOptions = --mode Gray   # Gray | Lineart | Color
+Threshold = 65                    # default B/W threshold in percent; override with -t
+BlankInkPercent = 0.1             # pages below this ink coverage are flagged as blank
+OverviewMode = auto               # default for --overview: auto|graphics|window|text|off
+OcrThreads = 0                    # pages OCRed in parallel; 0 = one per CPU
+ColorJpegQuality = 85             # JPEG quality of colour PDFs from -m scan -c
+OllamaModel = mistral             # ollama model for --llm; empty to disable
+OllamaURL = http://localhost:11434
+SaveFormatScanOnly = pdf
+SaveFormatOCR = pdf
+TempFormat = pnm                  # intermediate image format
 ```
+
+Keys are the variable names (case does not matter), values may be quoted.
+A value of the wrong type stops the script with the file and line; an unknown
+key is only a warning.
 
 # Usage
 
@@ -190,4 +201,3 @@ Runs the whole scan flow without a scanner (stubs for `scanimage`, `feh` and
 
 - OCR-only mode (`-m ocr`) not yet implemented
 - ADF (automatic document feeder) multi-page not supported
-- Configuration lives in the script header; see `TODO` for the config-file idea

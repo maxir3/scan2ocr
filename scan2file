@@ -2,6 +2,10 @@
 # -*- coding: utf-8 -*-
 
 ## Configuration variables
+#
+# These are the defaults. Override them in ~/.config/scan2file.conf (or the
+# file named by $SCAN2FILE_CONFIG) rather than here, so a git pull does not
+# collide with local changes. Command-line options win over both.
 
 device='dsseries'
 AdditionalScanOptions='--mode Gray' # Gray | Lineart | Color
@@ -16,6 +20,7 @@ OverviewThumbHeight=18	# Height of one page thumbnail (26x18 keeps A4 proportion
 OverviewMode='auto'		# auto | graphics | window | text | off (see --overview)
 OcrThreads=0			# Pages OCRed in parallel; 0 = one per CPU (pdfsandwich's guess)
 ColorJpegQuality=85		# JPEG quality for colour PDFs written by -m scan -c
+OllamaURL='http://localhost:11434'	# ollama server for --llm
 
 import argparse
 from subprocess import Popen, PIPE, STDOUT, DEVNULL
@@ -35,6 +40,71 @@ import termios
 import time
 import tty
 import urllib.request
+
+_CONFIG_KEYS = ('device', 'AdditionalScanOptions', 'SaveFormatScanOnly',
+                'SaveFormatOCR', 'TempFormat', 'OllamaModel', 'Threshold',
+                'BlankInkPercent', 'OverviewThumbWidth', 'OverviewThumbHeight',
+                'OverviewMode', 'OcrThreads', 'ColorJpegQuality', 'OllamaURL')
+
+def config_path():
+	explicit = os.environ.get('SCAN2FILE_CONFIG')
+	if explicit:
+		return explicit
+	base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+	return os.path.join(base, 'scan2file.conf')
+
+def load_config(path):
+	"""Reads "key = value" lines over the defaults above. Keys are the
+	variable names, case does not matter; # starts a comment; values may be
+	quoted. Each value takes the type of its default. A value that does not
+	fit is an error, an unknown key only a warning (it may belong to another
+	version of the script)."""
+	try:
+		with open(path, encoding='utf-8') as fh:
+			lines = fh.read().splitlines()
+	except FileNotFoundError:
+		return
+	except OSError as e:
+		sys.exit('Cannot read %s: %s' % (path, e))
+
+	canonical = {k.lower(): k for k in _CONFIG_KEYS}
+	g = globals()
+	for number, line in enumerate(lines, 1):
+		line = line.strip()
+		if not line or line.startswith('#'):
+			continue
+		where = '%s:%d' % (path, number)
+		key, sep, value = line.partition('=')
+		if not sep:
+			sys.exit('%s: expected "key = value", got %r' % (where, line))
+		key, value = key.strip(), value.strip()
+		if len(value) >= 2 and value[0] == value[-1] and value[0] in '\'"':
+			value = value[1:-1]
+		elif ' #' in value:	# trailing comment on an unquoted value
+			value = value.split(' #', 1)[0].rstrip()
+		name = canonical.get(key.lower())
+		if name is None:
+			print('Warning: %s: unknown setting %r (ignored)' % (where, key),
+			      file=sys.stderr)
+			continue
+		default = g[name]
+		try:
+			if isinstance(default, int):
+				value = int(value)
+			elif isinstance(default, float):
+				value = float(value)
+		except ValueError:
+			sys.exit('%s: %s must be %s, got %r'
+			         % (where, name, 'a whole number' if isinstance(default, int)
+			            else 'a number', value))
+		g[name] = value
+
+	if OverviewMode not in ('auto', 'graphics', 'window', 'text', 'off'):
+		sys.exit('%s: OverviewMode must be auto, graphics, window, text or off' % path)
+	if not 1 <= Threshold <= 99:
+		sys.exit('%s: Threshold must be between 1 and 99' % path)
+
+load_config(config_path())
 
 _temp_dir = None		# private directory holding every intermediate file
 _temp_prefix = None		# path prefix inside it, carries the output name
@@ -105,8 +175,6 @@ def extract_pdf_text(pdf_path):
 	except OSError:
 		pass
 	return ''
-
-OllamaURL = 'http://localhost:11434'
 
 def ollama_running():
 	"""True if an ollama server answers. --llm is a convenience, so a server
