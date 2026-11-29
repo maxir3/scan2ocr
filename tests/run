@@ -89,6 +89,14 @@ def pipe_scenarios(root, pages):
 	   ['-o', 'H', '-m', 'scan'], ['', ''], fail_on=1,
 	   expect=[r'Insert document', r'Output:'])
 
+	# The rescan used to write straight into the page's raw file: the old
+	# scan was gone before the scanner even started, and giving up on the
+	# retry dropped the page (single-page mode: the whole run).
+	go('failed rescan keeps the old page',
+	   ['-o', 'H2', '-m', 'scan'], ['n', 'q', ''], fail_on=2,
+	   expect=[r'Insert document', r'keep the previous scan', r'Output:.*H2\.pdf'],
+	   exit_code=0)
+
 	go('spaces and dots survive in the output name',
 	   ['-o', 'Rechnung 12.03.2026', '-m', 'scan'], [''],
 	   workname='dots',

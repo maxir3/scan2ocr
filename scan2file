@@ -863,13 +863,14 @@ class Page:
 	def __init__(self, page_id, prefix, threshold):
 		self.id = page_id
 		self.raw = '%s_%03d.%s' % (prefix, page_id, TempFormat)
+		self.incoming = '%s_%03d.scan.%s' % (prefix, page_id, TempFormat)
 		self.preview = '%s_%03d.prep.%s' % (prefix, page_id, TempFormat)
 		self.rotation = 0
 		self.threshold = threshold
 		self.ink = None
 
 	def remove_files(self):
-		for f in (self.raw, self.preview):
+		for f in (self.raw, self.incoming, self.preview):
 			try:
 				os.remove(f)
 			except OSError:
@@ -1036,15 +1037,23 @@ def output_file_exists(save_file, mode):
 
 # Scans into page.raw, offering a retry when the scanner reports an error.
 # Returns False if the user gave up.
-def scan_with_retry(page, args, label):
+# The scan goes to a file of its own and replaces page.raw only once it has
+# succeeded. Writing straight into page.raw truncated a rescanned page before
+# the scanner had even started, so an empty feeder destroyed the old scan.
+def scan_with_retry(page, args, label, rescan=False):
+	give_up = 'keep the previous scan' if rescan else 'abort'
 	while True:
 		print('--- ' + label + ' ---')
 		if scan(args.resolution, args.width, args.height, args.progress,
-		        page.raw, color=args.color):
+		        page.incoming, color=args.color):
+			os.replace(page.incoming, page.raw)
 			return True
 
-		page.remove_files()
-		answer = read_key('Insert document and press Enter to retry (q = abort): ')
+		try:
+			os.remove(page.incoming)
+		except OSError:
+			pass
+		answer = read_key('Insert document and press Enter to retry (q = %s): ' % give_up)
 		if answer == 'q':
 			return False
 
@@ -1162,11 +1171,10 @@ def review_stack(pages, start_index, args):
 		                     can_go_back=index > 0, pages=pages)
 
 		if action == 'rescan':
-			if scan_with_retry(page, args, label + ' (rescan)'):
-				continue
-			page.remove_files()
-			pages.pop(index)
-			return 'done' if pages else 'abort'
+			# Either way the same page is reviewed again: with the new scan,
+			# or, if the user gave up, with the old one, which is untouched.
+			scan_with_retry(page, args, label + ' (rescan)', rescan=True)
+			continue
 		if action == 'drop':
 			page.remove_files()
 			pages.pop(index)
