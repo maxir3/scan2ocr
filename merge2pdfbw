@@ -145,19 +145,43 @@ done
 
 # Convert one page to B/W. Group4 is the fax compression for 1-bit images and
 # keeps the PDF small; the density keeps the page size.
+#
+# Levels, before the threshold: the paper becomes white, and a page with
+# little contrast (grey paper, a phone photo) is stretched — but by at most
+# 1/MIN_RANGE, so the noise of an empty sheet stays below the threshold.
+# Plain -auto-level got both wrong:
+# - The rasterized PDF page carries an alpha channel, and -auto-level counted
+#   it into the range. Grey paper stayed grey, fell below the threshold, and
+#   the whole page came out black.
+# - Without alpha it stretched the paper noise of an empty sheet to the full
+#   range, which the threshold turned into a page full of speckles.
+# Paper and ink levels are measured on a downscaled, median-filtered copy, so
+# single noisy pixels do not count as paper or ink.
 process_one() {
   local pdf="$1" dpi="$2"
+  local gray="${pdf%.pdf}.gray.png" lo hi level
+
   "$IM" -density "$dpi" "$pdf" \
-    -colorspace Gray \
-    -auto-level \
+    -background white -alpha remove -alpha off \
+    -colorspace Gray "$gray"
+
+  read -r lo hi < <("$IM" "$gray" -resize 25% -statistic median 3x3 \
+                      -format '%[fx:minima] %[fx:maxima]' info:)
+  level="$(awk -v lo="$lo" -v hi="$hi" -v range="$MIN_RANGE" 'BEGIN {
+    black = lo; if (hi - range < black) black = hi - range; if (black < 0) black = 0
+    printf "%.2f%%,%.2f%%", black * 100, hi * 100 }')"
+
+  "$IM" "$gray" \
+    -level "$level" \
     -threshold "$THRESHOLD" \
     -type bilevel \
     -units PixelsPerInch -density "$dpi" \
     -compress Group4 \
     "${pdf%.pdf}.out.pdf"
 }
+MIN_RANGE=0.4
 export -f process_one
-export IM THRESHOLD
+export IM THRESHOLD MIN_RANGE
 
 echo "Processing ${page_no} page(s) in parallel (${JOBS} jobs)…"
 # shellcheck disable=SC2016 # $1/$2 are expanded by the inner bash, not here

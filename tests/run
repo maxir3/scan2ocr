@@ -532,6 +532,90 @@ def geometry_scenarios(root):
 
 
 # --------------------------------------------------------------------------
+# merge2pdfbw: page size, order, awkward filenames, output handling
+# --------------------------------------------------------------------------
+
+MERGE = os.path.join(os.path.dirname(SCRIPT), 'merge2pdfbw')
+
+
+def pdf_info(path):
+	return subprocess.run(['pdfinfo', path], capture_output=True, text=True).stdout
+
+
+def ink_of_pdf(path):
+	"""Percentage of black pixels over all pages of a PDF."""
+	png = subprocess.run(['pdftoppm', '-r', '50', '-gray', path],
+	                     capture_output=True).stdout
+	out = subprocess.run(['magick', '-', '-format', '%[fx:100*(1-mean)]\n', 'info:'],
+	                     input=png, capture_output=True).stdout.decode()
+	values = [float(v) for v in out.split()]
+	return max(values) if values else -1
+
+
+def merge_scenarios(root, pages):
+	print('\nmerge2pdfbw')
+	work = os.path.join(root, 'merge')
+	os.makedirs(work, exist_ok=True)
+	page = os.path.join(pages, 'p1.pnm')	# 620x877 px: A4 at 75 dpi
+
+	def make(name, *args):
+		path = os.path.join(work, name)
+		subprocess.run(['magick', page] + list(args) + [path], check=True)
+		return path
+
+	def merge(args, cwd=work):
+		p = subprocess.run([MERGE] + args, cwd=cwd, capture_output=True, text=True)
+		return (p.stdout + p.stderr, p.returncode)
+
+	# PNG stores pixels per centimetre: without -units PixelsPerInch a 300
+	# dpi PNG read as 118 dpi and the page came out 2.5 times too large.
+	png = os.path.join(work, 'a4.png')
+	subprocess.run(['magick', page, '-resize', '2480x3508!', '-units',
+	                'PixelsPerInch', '-density', '300', png], check=True)
+	text, code = merge(['a4.png'])
+	check('merge2pdfbw: a 300 dpi PNG stays A4', text + pdf_info(
+	      os.path.join(work, 'a4.bw.pdf')), code,
+	      expect=[r'Page size:.*\(A4\)'], exit_code=0)
+
+	# Brackets are subimage syntax and % a format specifier to magick
+	make('Scan [2026] 50%.jpg', '-resize', '2480x3508!', '-units',
+	     'PixelsPerInch', '-density', '300')
+	make('two.pdf', '-units', 'PixelsPerInch', '-density', '75')
+	two = os.path.join(work, 'two.pdf')
+	subprocess.run(['pdfunite', two, two, os.path.join(work, 'twice.pdf')], check=True)
+	text, code = merge(['Scan [2026] 50%.jpg', 'twice.pdf', 'a4.png'])
+	out = os.path.join(work, 'Scan [2026] 50%.bw.pdf')
+	check('merge2pdfbw: brackets and percent in the input name', text, code,
+	      expect=[r'Done:.*Scan \[2026\] 50%\.bw\.pdf'], exit_code=0)
+	check('merge2pdfbw: all pages of all inputs, in order',
+	      pdf_info(out) if os.path.exists(out) else 'no output', 0,
+	      expect=[r'Pages:\s+4'])
+
+	# The PDF rasterization carries an alpha channel, and -auto-level counted
+	# it into the range: grey paper (a phone photo) stayed below the
+	# threshold and the whole page came out black. Without alpha, plain
+	# -auto-level stretched the noise of an empty sheet into speckles.
+	blank = os.path.join(work, 'blank.png')
+	subprocess.run(['magick', '-size', '620x877', 'xc:#d8d8d8', '-attenuate', '0.4',
+	                '+noise', 'Gaussian', '-colorspace', 'Gray', '-units',
+	                'PixelsPerInch', '-density', '300', blank], check=True)
+	text, code = merge(['blank.png'])
+	ink = ink_of_pdf(os.path.join(work, 'blank.bw.pdf'))
+	check('merge2pdfbw: an empty sheet stays empty',
+	      text + '\nink: %.2f%%' % ink, code,
+	      expect=[r'ink: 0\.[0-4]\d%'], exit_code=0)
+	# ... while a faint page on grey paper still gets its levels stretched
+	faint = os.path.join(work, 'faint.png')
+	subprocess.run(['magick', page, '-colorspace', 'Gray', '+level', '45%,75%',
+	                '-units', 'PixelsPerInch', '-density', '75', faint], check=True)
+	text, code = merge(['faint.png'])
+	ink = ink_of_pdf(os.path.join(work, 'faint.bw.pdf'))
+	check('merge2pdfbw: a faint page keeps its text',
+	      text + '\nink: %.2f%%' % ink, code,
+	      expect=[r'ink: ([1-9]|[1-2]\d)\.\d+%'], exit_code=0)
+
+
+# --------------------------------------------------------------------------
 # Document date for the --llm filename: taken from the text, not "today"
 # --------------------------------------------------------------------------
 
@@ -577,7 +661,7 @@ def main():
 		args.remove('-v')
 	only = args[0] if args else None
 
-	for tool in ('magick', 'pdfinfo'):
+	for tool in ('magick', 'pdfinfo', 'pdftoppm', 'pdfunite', 'pdfseparate'):
 		if not shutil.which(tool):
 			sys.exit('missing required tool: ' + tool)
 
@@ -593,6 +677,7 @@ def main():
 		pipe_scenarios(root, pages)
 		geometry_scenarios(root)
 		date_scenarios()
+		merge_scenarios(root, pages)
 		pty_scenarios(root, pages)
 	finally:
 		shutil.rmtree(root, ignore_errors=True)
