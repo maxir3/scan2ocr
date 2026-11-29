@@ -21,7 +21,7 @@ A CLI toolset for scanning documents, converting them to black-and-white PDFs, a
 - `python-prompt_toolkit` — live autocomplete in filename prompt (optional; falls back to readline)
 - `chafa` — inline image page overview (optional; falls back to a character grid). Only produces a real image when the terminal speaks the kitty graphics protocol (ghostty) or sixel (foot); Alacritty supports neither.
 - `poppler` / `pdftotext` — text extraction for LLM filename suggestion (optional, `--llm` only)
-- `ollama` — local LLM for filename suggestion (optional, `--llm` only); default model: `mistral`. Reached over HTTP at `localhost:11434`, not as a binary. `llm_rename()` checks `ollama_running()` first and skips the step silently when the server is down — it is a convenience, never a reason to fail or nag
+- `ollama` — local LLM for filename suggestion (optional, `--llm` only); default model: `mistral`. Reached over HTTP at `localhost:11434`, not as a binary. `llm_rename()` checks `ollama_running()` first and skips the step silently when the server is down — it is a convenience, never a reason to fail or nag. The date prefix of the suggestion is the document's own date (`document_date()`: first date in the text that is not in the future), today only as a fallback — taken by regex, not from the LLM, which invents dates
 
 ## Configuration (scan2file)
 

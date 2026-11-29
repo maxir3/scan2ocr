@@ -506,6 +506,44 @@ def geometry_scenarios(root):
 		      expect=[r'-> ok$'])
 
 
+# --------------------------------------------------------------------------
+# Document date for the --llm filename: taken from the text, not "today"
+# --------------------------------------------------------------------------
+
+def date_scenarios():
+	import datetime
+	module = load_script()
+	print('\ndocument date')
+	future = datetime.date.today().year + 5
+	for name, text, want in [
+		('German numeric date', 'Berlin, 12.03.2026\nRechnung', '2026-03-12'),
+		('German month name', 'Datum: 3. März 2025\nBetreff', '2025-03-03'),
+		('abbreviated month', 'vom 7. Okt. 2024', '2024-10-07'),
+		('ISO date', 'Date: 2024-07-01', '2024-07-01'),
+		('two-digit year', 'Kiel, den 05.06.25', '2025-06-05'),
+		('the first date wins', 'Datum 02.01.2026, Lieferung 20.12.2025',
+		 '2026-01-02'),
+		('a future date (due date) is skipped',
+		 'zahlbar bis 01.01.%d, Rechnung vom 05.02.2026' % future, '2026-02-05'),
+		('impossible dates are ignored', 'am 31.02.2026', None),
+		('no date at all', 'Sehr geehrte Damen und Herren', None),
+	]:
+		got = module.document_date(text)
+		got = got.isoformat() if got else None
+		check('document date: ' + name, 'got %s, want %s' % (got, want), 0,
+		      expect=[r'^got (\S+), want \1$'])
+
+
+def load_script():
+	import importlib.machinery
+	import importlib.util
+	loader = importlib.machinery.SourceFileLoader('scan2file', SCRIPT)
+	module = importlib.util.module_from_spec(
+		importlib.util.spec_from_loader('scan2file', loader))
+	loader.exec_module(module)
+	return module
+
+
 def main():
 	global VERBOSE
 	args = [a for a in sys.argv[1:]]
@@ -529,6 +567,7 @@ def main():
 	try:
 		pipe_scenarios(root, pages)
 		geometry_scenarios(root)
+		date_scenarios()
 		pty_scenarios(root, pages)
 	finally:
 		shutil.rmtree(root, ignore_errors=True)

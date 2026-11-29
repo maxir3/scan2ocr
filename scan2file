@@ -117,8 +117,50 @@ def ollama_running():
 	except OSError:
 		return False
 
-def suggest_filename(pdf_path):
-	text = extract_pdf_text(pdf_path).strip()
+_MONTHS = {
+	'jan': 1, 'januar': 1, 'jänner': 1, 'feb': 2, 'februar': 2,
+	'mär': 3, 'märz': 3, 'maerz': 3, 'apr': 4, 'april': 4, 'mai': 5,
+	'jun': 6, 'juni': 6, 'jul': 7, 'juli': 7, 'aug': 8, 'august': 8,
+	'sep': 9, 'sept': 9, 'september': 9, 'okt': 10, 'oktober': 10,
+	'nov': 11, 'november': 11, 'dez': 12, 'dezember': 12,
+}
+_DATE_PATTERNS = [
+	# 2026-03-12
+	(re.compile(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b'), (1, 2, 3)),
+	# 12.03.2026, 12.3.26, 12. 03. 2026
+	(re.compile(r'\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})\b'), (3, 2, 1)),
+	# 12. März 2026, 7. Okt. 2024
+	(re.compile(r'\b(\d{1,2})\.\s*(' + '|'.join(sorted(_MONTHS, key=len, reverse=True))
+	            + r')\.?\s+(\d{4})\b', re.IGNORECASE), (3, 2, 1)),
+]
+
+def document_date(text):
+	"""The first plausible date in the text, as a datetime.date, or None.
+	A letter or invoice starts with its own date, so the earliest match
+	wins. Dates in the future are skipped: those are due dates and
+	deadlines, never the date of a document that has just been scanned.
+	A regex rather than the LLM: a small model invents dates, a match is
+	known to be in the document."""
+	import datetime as _dt
+	today = _dt.date.today()
+	found = []
+	for pattern, (yi, mi, di) in _DATE_PATTERNS:
+		for m in pattern.finditer(text):
+			year, month, day = m.group(yi), m.group(mi), m.group(di)
+			month = _MONTHS.get(month.lower()) if not month.isdigit() else int(month)
+			year = int(year)
+			if year < 100:
+				year += 2000
+			try:
+				date = _dt.date(year, month, int(day))
+			except (TypeError, ValueError):
+				continue
+			if date <= today and year >= 1950:
+				found.append((m.start(), date))
+	return min(found)[1] if found else None
+
+
+def suggest_filename(text):
 	if not text:
 		print('(pdftotext returned no text — is poppler installed?)')
 		return None
@@ -287,11 +329,18 @@ def llm_rename(current_path):
 	if not OllamaModel or not ollama_running():
 		return current_path
 	print('Asking LLM for filename suggestion...')
-	suggestion = suggest_filename(current_path)
-	date_prefix = datetime.now().strftime('%Y-%m-%d')
+	text = extract_pdf_text(current_path).strip()
+	suggestion = suggest_filename(text)
+	# The date of the letter or invoice is what the file is filed by; the
+	# day it was scanned is only the fallback.
+	doc_date = document_date(text)
+	if doc_date:
+		date_prefix, origin = doc_date.isoformat(), 'date from the document'
+	else:
+		date_prefix, origin = datetime.now().strftime('%Y-%m-%d'), 'no date found, using today'
 	prefill = (date_prefix + '_' + suggestion) if suggestion else date_prefix + '_'
 	if suggestion:
-		print('LLM suggestion: ' + prefill)
+		print('LLM suggestion: ' + prefill + ' (' + origin + ')')
 
 	directory = os.path.dirname(current_path) or os.getcwd()
 	while True:
