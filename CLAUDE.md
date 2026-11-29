@@ -61,6 +61,10 @@ The test harness always sets `SCAN2FILE_CONFIG` to a file in the scenario's work
 # Scan only (no OCR)
 ./scan2file -m scan
 
+# OCR existing images/PDFs (reviewed like a multi-page scan, no [n] rescan)
+./scan2file -m ocr -o OutputName photo.jpg letter.pdf
+./scan2file -m ocr --no-review -o OutputName photo.jpg   # batch, no prompts
+
 # With LLM filename suggestion after OCR (requires ollama)
 ./scan2file --llm
 
@@ -162,6 +166,8 @@ On scanner error (e.g. feeder empty), temp files are cleaned up and the user is 
 
 Each page gets a unique, never-reused numeric id; page order lives in the page list, not in the filenames. Commands are built as argv lists, so paths with spaces work.
 
+**scan2file -m ocr FILE...:** instead of step 1, `load_input_pages()` turns every input into raw pages: copied to a fixed name in `input_NNN/` and converted there with `cwd` (brackets and `%` in names never reach magick; same basenames from two folders cannot collide). PDFs go through `pdftoppm -r <resolution> [-gray]` — ImageMagick 7.1.2 read only the first page of a PDF. Images are resampled from the dpi they claim to `-r` (claims below 150 dpi, typical for phone photos, count as `-r`), with `+adjoin` so a multi-page TIFF stays several pages. Greyscale pages are levelled (`level_arg()`, same rule as merge2pdfbw) so grey paper becomes white. From there the normal pipeline runs: review (`args.multi` forced on, `can_rescan=False`), overview, merge, OCR. `--no-review` skips review, overview and the terminal probe.
+
 **ocrscript:**
 1. Copy inputs to tmpdir
 2. `merge2pdfbw` on all inputs → `name.bw.pdf`
@@ -187,5 +193,4 @@ probe never execute. See `tests/README.md`.
 
 See `TODO` for the full list and deferred ideas.
 
-- OCR-only mode (`-m ocr`) in scan2file is not implemented (exits with status 1)
 - ADF (automatic document feeder) multi-page not supported

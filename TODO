@@ -2,9 +2,6 @@
 
 ## Open
 
-- OCR-only mode (`-m ocr`) is not implemented. `ocrscript` rebuilds the same
-  chain in Bash. The obvious approach would be to read existing images/PDFs
-  in as pages and use the rest of the scan2file pipeline unchanged.
 - ADF (automatic document feeder) is not supported for multi-page scans.
   With the page model this comes almost for free: `scanimage
   --batch=<prefix>_%03d.pnm` scans the whole feeder, followed by
@@ -34,3 +31,6 @@
 
 - Configuration moved out of the script header into
   `~/.config/scan2file.conf`; the header keeps the defaults.
+- `-m ocr FILE...` reads existing images/PDFs as pages and runs them through
+  the scan pipeline (review, threshold, merge, OCR); `--no-review` for
+  scripts. `ocrscript` is now a thin wrapper around it.

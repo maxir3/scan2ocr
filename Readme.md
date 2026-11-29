@@ -90,6 +90,10 @@ key is only a warning.
 # Scan only, no OCR
 ./scan2file -m scan
 
+# OCR existing images/PDFs instead of scanning (pages reviewed as usual)
+./scan2file -m ocr -o Brief photo1.jpg photo2.jpg letter.pdf
+./scan2file -m ocr --no-review -o Brief photo.jpg   # no questions asked
+
 # With LLM filename suggestion after OCR (requires ollama)
 ./scan2file --llm
 
@@ -104,6 +108,7 @@ key is only a warning.
 --keep-temp   keep intermediate files for debugging
 --overview M  page overview: auto | graphics | window | text | off
 --probe-terminal  report what this terminal can draw, then exit
+--no-review   -m ocr only: no page review or overview
 ```
 
 ## Page overview
@@ -204,5 +209,4 @@ Runs the whole scan flow without a scanner (stubs for `scanimage`, `feh` and
 
 # Known limitations
 
-- OCR-only mode (`-m ocr`) not yet implemented
 - ADF (automatic document feeder) multi-page not supported

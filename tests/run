@@ -285,8 +285,12 @@ def pipe_scenarios(root, pages):
 		 r'between 1 and 99'),
 		('rejects an unknown mode', ['-m', 'nonsense'],
 		 r'No valid mode'),
-		('ocr mode is not implemented', ['-m', 'ocr'],
-		 r'not yet implemented'),
+		('ocr mode needs input files', ['-o', 'X', '-m', 'ocr'],
+		 r'needs the images or PDFs'),
+		('input files need ocr mode', ['-o', 'X', 'a.png'],
+		 r'only read with -m ocr'),
+		('ocr mode: a missing input file', ['-o', 'X', '-m', 'ocr', 'nope.png'],
+		 r'No such file: nope\.png'),
 	]:
 		work = os.path.join(root, re.sub(r'\W+', '_', name))
 		os.makedirs(work, exist_ok=True)
@@ -532,6 +536,89 @@ def geometry_scenarios(root):
 
 
 # --------------------------------------------------------------------------
+# -m ocr: existing images and PDFs through the scan pipeline
+# --------------------------------------------------------------------------
+
+def ocr_scenarios(root, pages):
+	print('\n-m ocr: existing files')
+	work = os.path.join(root, 'ocrmode')
+	os.makedirs(work, exist_ok=True)
+	page = os.path.join(pages, 'p1.pnm')
+
+	def make(name, source=page, *args):
+		path = os.path.join(work, name)
+		os.makedirs(os.path.dirname(path), exist_ok=True)
+		subprocess.run(['magick', source] + list(args) + [path], check=True)
+		return path
+
+	# A 300 dpi A4 PNG, a two-page PDF at 75 dpi, and a phone photo that
+	# claims 72 dpi (treated as the target resolution, like merge2pdfbw)
+	make('a4 [1].png', page, '-resize', '2480x3508!', '-units',
+	     'PixelsPerInch', '-density', '300')
+	make('one.pdf', os.path.join(pages, 'p2.pnm'), '-units', 'PixelsPerInch',
+	     '-density', '75')
+	one = os.path.join(work, 'one.pdf')
+	subprocess.run(['pdfunite', one, one, os.path.join(work, 'two 50%.pdf')], check=True)
+
+	def run(args, keys=(), log=None):
+		env = make_env(work, pages, extra={'FAKE_PDFSANDWICH_LOG': log} if log else None)
+		return run_pipe(args, list(keys), work, env)
+
+	log = os.path.join(work, 'pdfsandwich.log')
+	text, code = run(['-o', 'O1', '-m', 'ocr', '--no-review', 'a4 [1].png',
+	                  'two 50%.pdf'], log=log)
+	out = os.path.join(work, 'O1.pdf')
+	check('-m ocr --no-review OCRs all pages without asking', text, code,
+	      expect=[r'Read 3 page', r'OCRing', r'Output:.*O1\.pdf'],
+	      reject=[r'\[Enter\]'], exit_code=0)
+	info = pdf_info(out) if os.path.exists(out) else 'no output'
+	check('-m ocr: pages of every input, in order', info, 0,
+	      expect=[r'Pages:\s+3', r'Page size:.*\(A4\)'])
+	logged = open(log).read() if os.path.exists(log) else ''
+	check('-m ocr: pdfsandwich gets the resolution, OCR runs in parallel',
+	      logged, 0, expect=[r'-resolution 300', r'OMP_THREAD_LIMIT=1'])
+
+	# Two inputs with the same name from different folders: ocrscript copied
+	# both to one temp name, and the first page vanished behind the second
+	make('left/scan.png', os.path.join(pages, 'p3.pnm'))
+	make('right/scan.png', os.path.join(pages, 'p4.pnm'))
+	text, code = run(['-o', 'O2', '-m', 'ocr', '--no-review',
+	                  'left/scan.png', 'right/scan.png'])
+	out = os.path.join(work, 'O2.pdf')
+	digests = set()
+	if os.path.exists(out):
+		for n in (1, 2):
+			digests.add(subprocess.run(
+				['pdftoppm', '-f', str(n), '-l', str(n), '-r', '30', '-gray', out],
+				capture_output=True).stdout)
+	check('-m ocr: same file name in two folders gives two different pages',
+	      'distinct pages: %d' % len(digests), code,
+	      expect=[r'distinct pages: 2'], exit_code=0)
+
+	# Interactive: reviewed like a multi-page scan, minus the rescan
+	text, code = run(['-o', 'O3', '-m', 'ocr', '--overview', 'text',
+	                  'a4 [1].png', 'two 50%.pdf'], ['', 'r', '', 'd', ''])
+	check('-m ocr: pages are reviewed, rotated, dropped', text, code,
+	      expect=[r'Page 1/3', r'rot 90', r'Page dropped', r'\[Enter\] continue',
+	              r'Output:.*O3\.pdf'],
+	      reject=[r'\[n\] rescan'], exit_code=0)
+	out = os.path.join(work, 'O3.pdf')
+	check('-m ocr: the dropped page is gone',
+	      pdf_info(out) if os.path.exists(out) else 'no output', 0,
+	      expect=[r'Pages:\s+2'])
+
+	# Grey paper: levelled to white, so the page is not blackened
+	make('grey.png', page, '-colorspace', 'Gray', '+level', '45%,75%',
+	     '-units', 'PixelsPerInch', '-density', '75')
+	text, code = run(['-o', 'O4', '-m', 'ocr', '--no-review', '-r', '75', 'grey.png'])
+	out = os.path.join(work, 'O4.pdf')
+	ink = ink_of_pdf(out) if os.path.exists(out) else -1
+	check('-m ocr: grey paper comes out white with black text',
+	      text + '\nink: %.2f%%' % ink, code,
+	      expect=[r'ink: ([1-9]|1\d)\.\d+%'], exit_code=0)
+
+
+# --------------------------------------------------------------------------
 # merge2pdfbw: page size, order, awkward filenames, output handling
 # --------------------------------------------------------------------------
 
@@ -695,6 +782,7 @@ def main():
 		geometry_scenarios(root)
 		date_scenarios()
 		merge_scenarios(root, pages)
+		ocr_scenarios(root, pages)
 		pty_scenarios(root, pages)
 	finally:
 		shutil.rmtree(root, ignore_errors=True)

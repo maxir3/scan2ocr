@@ -926,6 +926,9 @@ def length_arg(text):
 	return text	# passed on to scanimage as given
 
 
+# File types -m ocr reads
+InputFormats = ('pdf', 'png', 'jpg', 'jpeg', 'tif', 'tiff', 'pnm', 'pbm', 'pgm', 'ppm')
+
 parser = argparse.ArgumentParser(description='Scan and start OCR.')
 
 ## General Options ##
@@ -939,8 +942,20 @@ parser.add_argument('-m',
 					'--mode',
 					dest='mode',
 					default='scanocr',
-					help='Mode to use. Values are: scanocr, scan, ocr (default: scanocr)',
+					help='Mode to use. Values are: scanocr, scan, ocr (default: scanocr). '
+					     'ocr reads existing images/PDFs given as arguments instead of scanning',
 					required=False)
+parser.add_argument('inputs',
+					nargs='*',
+					metavar='FILE',
+					help='-m ocr only: images or PDFs to OCR, in page order '
+					     '(%s)' % ', '.join(InputFormats))
+parser.add_argument('--no-review',
+					dest='review',
+					action='store_false',
+					default=True,
+					help='-m ocr only: no page review or overview, just OCR '
+					     '(for scripts and file manager actions)')
 parser.add_argument('--keep-temp',
 					dest='keep_temp',
 					action='store_true',
@@ -1239,6 +1254,112 @@ def output_file_exists(save_file, mode):
 	)
 
 
+## Existing files as pages (-m ocr) ##########################################
+
+def magick_text(args):
+	"""magick's text output (info:), or None if it failed."""
+	rc, out = run_cmd(['magick'] + args)
+	return out.strip() if rc == 0 else None
+
+
+# Resolution an image claims, in dpi, or None. -units PixelsPerInch matters:
+# PNG stores pixels per centimetre, so 300 dpi would read as 118.
+def image_dpi(path):
+	out = magick_text([path + '[0]', '-units', 'PixelsPerInch', '-format', '%y', 'info:'])
+	try:
+		return float(out)
+	except (TypeError, ValueError):
+		return None
+
+
+# Levels a greyscale page so the paper is white and faint ink gets darker,
+# before the threshold. The black point is held at least LevelMinRange below
+# the paper, so the noise of an empty sheet is amplified by at most
+# 1/LevelMinRange and stays below the threshold. Measured on a downscaled,
+# median-filtered copy, so single noisy pixels count as neither paper nor
+# ink. The same rule as in merge2pdfbw, where plain -auto-level blackened
+# grey pages and turned empty ones into speckles.
+LevelMinRange = 0.4
+
+def level_arg(path):
+	out = magick_text([path, '-resize', '25%', '-statistic', 'median', '3x3',
+	                   '-format', '%[fx:minima] %[fx:maxima]', 'info:'])
+	try:
+		lo, hi = (float(v) for v in out.split())
+	except (AttributeError, ValueError):
+		return None
+	black = max(0.0, min(lo, hi - LevelMinRange))
+	return '%.2f%%,%.2f%%' % (black * 100, hi * 100)
+
+
+# Turns the input files into pages, as if they had been scanned: one raw file
+# per page at the target resolution, which the usual pipeline then
+# thresholds, rotates, merges and OCRs.
+#
+# Every input is copied to a fixed name first and magick runs inside that
+# directory: brackets in a filename are subimage syntax to magick, '%' a
+# format specifier, and two inputs called scan.jpg from different folders
+# must not land on the same name.
+def load_input_pages(inputs, args, first_id):
+	pages = []
+	next_id = first_id
+	for number, path in enumerate(inputs, 1):
+		ext = os.path.splitext(path)[1].lower().lstrip('.')
+		if ext not in InputFormats:
+			raise RuntimeError('unsupported file type: %s (supported: %s)'
+			                   % (path, ', '.join(InputFormats)))
+		work = os.path.join(_temp_dir, 'input_%03d' % number)
+		os.mkdir(work)
+		source = 'input.' + ext
+		try:
+			shutil.copyfile(path, os.path.join(work, source))
+		except OSError as e:
+			raise RuntimeError('cannot read %s: %s' % (path, e))
+
+		if ext == 'pdf':
+			# pdftoppm rather than magick: ImageMagick 7.1.2 read only the
+			# first page of a PDF here. One PGM/PPM per page, rendered at
+			# the target resolution, no alpha.
+			cmd = ['pdftoppm', '-r', str(args.resolution)]
+			cmd += [] if args.color else ['-gray']
+			cmd += [source, 'page']
+		else:
+			# Images keep their physical size: resampled from what they
+			# claim to the target. Phone photos often claim 72 dpi or
+			# nothing, which would make a page several feet wide.
+			dpi = image_dpi(os.path.join(work, source))
+			if dpi is None or dpi < 150:
+				dpi = args.resolution
+			cmd = ['magick', source, '-units', 'PixelsPerInch', '-density', '%g' % dpi,
+			       '-resample', str(args.resolution),
+			       '-background', 'white', '-alpha', 'remove', '-alpha', 'off']
+			cmd += [] if args.color else ['-colorspace', 'Gray']
+			# +adjoin: PNM holds several images in one file, so without it
+			# a multi-page TIFF would become a single file
+			cmd += ['+adjoin', 'page-%04d.pnm']
+
+		p = Popen(cmd, cwd=work, stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE)
+		_, err = p.communicate()
+		frames = sorted(f for f in os.listdir(work) if f.startswith('page-'))
+		if p.returncode != 0 or not frames:
+			raise RuntimeError('cannot read %s: %s' % (
+				path, err.decode('utf-8', errors='replace').strip() or 'no pages'))
+
+		for frame in frames:
+			page = Page(next_id, _temp_prefix, args.threshold)
+			next_id += 1
+			frame = os.path.join(work, frame)
+			level = None if args.color else level_arg(frame)
+			cmd = [frame] + (['-level', level] if level else []) + [TempFormat + ':-']
+			rc, err = magick_write(cmd, page.raw)
+			if rc != 0:
+				raise RuntimeError('magick failed on ' + path + ': ' + err)
+			os.remove(frame)
+			pages.append(page)
+		print('Read %s: %d page(s)' % (path, len(frames)))
+	return pages
+
+
 # Scans into page.raw, offering a retry when the scanner reports an error.
 # Returns False if the user gave up.
 # The scan goes to a file of its own and replaces page.raw only once it has
@@ -1265,7 +1386,8 @@ def scan_with_retry(page, args, label, rescan=False):
 # Shows the page and asks what to do with it. Rotation and threshold are
 # applied in place; every other key ends the review.
 # Returns 'keep', 'rescan', 'drop', 'back', 'done' or 'abort'.
-def review_page(page, args, label, multi, can_go_back=False, pages=None):
+def review_page(page, args, label, multi, can_go_back=False, pages=None,
+                can_rescan=True):
 	in_terminal = args.overview != 'off'
 	dirty = True
 	redraw = True
@@ -1309,7 +1431,9 @@ def review_page(page, args, label, multi, can_go_back=False, pages=None):
 			keys = '[Enter] keep'
 			if in_terminal:
 				keys += '  [v] view'
-			keys += '  [n] rescan  [r] rotate'
+			if can_rescan:
+				keys += '  [n] rescan'
+			keys += '  [r] rotate'
 			if not args.color:
 				keys += '  [t] threshold'
 			if multi:
@@ -1353,7 +1477,7 @@ def review_page(page, args, label, multi, can_go_back=False, pages=None):
 				redraw = True	# draw this page again for context
 			elif answer == 'b' and multi and can_go_back:
 				return 'back'
-			elif answer == 'n':
+			elif answer == 'n' and can_rescan:
 				return 'rescan'
 			elif answer == 'd' and multi:
 				return 'drop'
@@ -1374,7 +1498,8 @@ def review_stack(pages, start_index, args):
 		page = pages[index]
 		label = 'Page %d/%d' % (index + 1, len(pages))
 		action = review_page(page, args, label, args.multi,
-		                     can_go_back=index > 0, pages=pages)
+		                     can_go_back=index > 0, pages=pages,
+		                     can_rescan=args.mode != 'ocr')
 
 		if action == 'rescan':
 			# Either way the same page is reviewed again: with the new scan,
@@ -1412,22 +1537,37 @@ def main():
 		sys.exit(0)
 
 	# Mode switcher
-	if args.mode == 'ocr':
-		sys.exit('OCR only mode is not yet implemented.')
-	if args.mode not in ('scanocr', 'scan'):
+	if args.mode not in ('scanocr', 'scan', 'ocr'):
 		sys.exit('No valid mode given. Please choose one of: scanocr, scan, ocr')
-	print('Current Mode: ' + ('Scan and OCR' if args.mode == 'scanocr' else 'Scan only'))
+	from_files = args.mode == 'ocr'
+	if from_files and not args.inputs:
+		sys.exit('-m ocr needs the images or PDFs to OCR as arguments.')
+	if not from_files and args.inputs:
+		sys.exit('Input files are only read with -m ocr: ' + ' '.join(args.inputs))
+	if not from_files and not args.review:
+		sys.exit('--no-review only applies to -m ocr.')
+	for path in args.inputs:
+		if not os.path.isfile(path):
+			sys.exit('No such file: ' + path)
+	# Existing files are reviewed like a multi-page scan
+	if from_files:
+		args.multi = True
+	interactive = args.review
 
-	print('Device: %s | %sdpi | %sx%smm | %s' % (
-		device, args.resolution, args.width, args.height,
-		' '.join(scan_options(args.color))))
+	print('Current Mode: ' + {'scanocr': 'Scan and OCR', 'scan': 'Scan only',
+	                          'ocr': 'OCR existing files'}[args.mode])
+	if not from_files:
+		print('Device: %s | %sdpi | %sx%smm | %s' % (
+			device, args.resolution, args.width, args.height,
+			' '.join(scan_options(args.color))))
 
 	# Ask the terminal what it can draw now, before the first prompt. Doing it
 	# mid-flow would send escape sequences while the user may already be typing.
-	overview_backend(args.overview)
+	if interactive:
+		overview_backend(args.overview)
 
 	work_dir = os.getcwd()
-	output_ext = SaveFormatOCR if args.mode == 'scanocr' else SaveFormatScanOnly
+	output_ext = SaveFormatScanOnly if args.mode == 'scan' else SaveFormatOCR
 
 	if args.output is None:
 		args.output = prompt_filename(work_dir, output_ext)
@@ -1449,7 +1589,21 @@ def main():
 	next_id = 0
 
 	try:
-		while True:
+		while from_files:
+			pages = load_input_pages(args.inputs, args, next_id)
+			if not interactive:
+				for page in pages:
+					build_preview(page, args)
+					page.ink = ink_coverage(page.preview,
+					                        threshold=page.threshold if args.color else None)
+					if page.ink is not None and page.ink < BlankInkPercent:
+						print('Warning: page %d looks blank (%.2f%% ink).'
+						      % (pages.index(page) + 1, page.ink))
+			elif review_stack(pages, 0, args) == 'abort':
+				sys.exit(1)
+			break
+
+		while not from_files:
 			page = Page(next_id, _temp_prefix, args.threshold)
 			next_id += 1
 
@@ -1466,12 +1620,12 @@ def main():
 				break
 
 		if not pages:
-			sys.exit('No pages scanned.')
+			sys.exit('No pages left.' if from_files else 'No pages scanned.')
 
-		print('Scanned %d page(s) in total.' % len(pages))
+		print('%s %d page(s) in total.' % ('Read' if from_files else 'Scanned', len(pages)))
 
 		# Last chance to fix something before the expensive OCR run
-		while args.multi and pages:
+		while args.multi and pages and interactive:
 			handle = show_overview(pages, args.overview)
 			if handle is None:
 				break
@@ -1500,7 +1654,7 @@ def main():
 			page_files.extend(['-compress', 'JPEG', '-quality', str(ColorJpegQuality)])
 		page_files.extend(p.preview for p in pages)
 
-		if args.mode == 'scanocr':
+		if args.mode in ('scanocr', 'ocr'):
 			merged = _temp_prefix + '.merged.pdf'
 			print('Merging %d page(s) into PDF...' % len(pages), end='', flush=True)
 			rc, err = magick_write(page_files + ['pdf:-'], merged)
@@ -1519,7 +1673,7 @@ def main():
 				sys.exit('Error: magick conversion failed: ' + err)
 			print(' Done.')
 
-		if args.mode == 'scanocr':
+		if args.mode in ('scanocr', 'ocr'):
 			out = save_file + '.' + SaveFormatOCR
 			final = llm_rename(out) if args.llm else out
 			print_output_size(final)
