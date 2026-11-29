@@ -629,6 +629,76 @@ def ocr_scenarios(root, pages):
 
 
 # --------------------------------------------------------------------------
+# ocrscript: the file manager wrapper around scan2file -m ocr. It is not
+# tracked in git (see .gitignore), so these run only where it exists.
+# --------------------------------------------------------------------------
+
+OCRSCRIPT = os.path.join(os.path.dirname(SCRIPT), 'ocrscript')
+
+
+def ocrscript_scenarios(root, pages):
+	print('\nocrscript')
+	if not os.access(OCRSCRIPT, os.X_OK):
+		print('  skip ocrscript is not present (untracked, local only)')
+		return
+	work = os.path.join(root, 'ocrscript')
+
+	def make(name, source):
+		path = os.path.join(work, name)
+		os.makedirs(os.path.dirname(path), exist_ok=True)
+		subprocess.run(['magick', source, '-units', 'PixelsPerInch',
+		                '-density', '75', path], check=True)
+
+	def run(args, log=None):
+		env = make_env(work, pages, extra={'FAKE_PDFSANDWICH_LOG': log} if log else None)
+		p = subprocess.run([OCRSCRIPT] + args, cwd=work, env=env,
+		                   capture_output=True, text=True, timeout=120)
+		return (p.stdout + p.stderr, p.returncode)
+
+	# a/scan.png and b/scan.png used to be copied to one temp name
+	os.makedirs(work, exist_ok=True)
+	make('a/scan.png', os.path.join(pages, 'p3.pnm'))
+	make('b/scan.png', os.path.join(pages, 'p4.pnm'))
+	log = os.path.join(work, 'pdfsandwich.log')
+	text, code = run(['a/scan.png', 'b/scan.png'], log=log)
+	out = os.path.join(work, 'scan.bw.ocr.pdf')
+	digests = set()
+	if os.path.exists(out):
+		for n in (1, 2):
+			digests.add(subprocess.run(
+				['pdftoppm', '-f', str(n), '-l', str(n), '-r', '30', '-gray', out],
+				capture_output=True).stdout)
+	check('ocrscript: same file name in two folders gives two pages',
+	      text + '\ndistinct pages: %d' % len(digests), code,
+	      expect=[r'Created: scan\.bw\.ocr\.pdf', r'distinct pages: 2'], exit_code=0)
+	moved = sorted(os.listdir(os.path.join(work, 'done'))) \
+		if os.path.isdir(os.path.join(work, 'done')) else []
+	check('ocrscript: both originals are moved to done/',
+	      'done: %s; left: %s' % (moved, os.listdir(os.path.join(work, 'a'))
+	                              + os.listdir(os.path.join(work, 'b'))), 0,
+	      expect=[r'done: \[.*scan.*, .*scan.*\]; left: \[\]'])
+	logged = open(log).read() if os.path.exists(log) else ''
+	check('ocrscript: OCR at the page resolution, in parallel', logged, 0,
+	      expect=[r'-resolution 300', r'OMP_THREAD_LIMIT=1'])
+
+	# An existing result is not overwritten
+	make('c/scan.png', os.path.join(pages, 'p5.pnm'))
+	text, code = run(['c/scan.png'])
+	check('ocrscript: an existing result gets a new name', text, code,
+	      expect=[r'Created: scan\.bw\.ocr\.\d+\.pdf'], exit_code=0)
+
+	# A failure leaves the originals where they were
+	fake = os.path.join(work, 'd', 'bad.png')
+	os.makedirs(os.path.dirname(fake), exist_ok=True)
+	with open(fake, 'w') as fh:
+		fh.write(FAKE_PNG_SVG)
+	text, code = run(['d/bad.png'])
+	check('ocrscript: on failure the originals stay put',
+	      text + '\nstill there: %s' % os.path.exists(fake), code,
+	      expect=[r'still there: True'], exit_code=1)
+
+
+# --------------------------------------------------------------------------
 # merge2pdfbw: page size, order, awkward filenames, output handling
 # --------------------------------------------------------------------------
 
@@ -804,6 +874,7 @@ def main():
 		date_scenarios()
 		merge_scenarios(root, pages)
 		ocr_scenarios(root, pages)
+		ocrscript_scenarios(root, pages)
 		pty_scenarios(root, pages)
 	finally:
 		shutil.rmtree(root, ignore_errors=True)

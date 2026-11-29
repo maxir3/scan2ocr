@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A CLI toolset for scanning documents, converting them to black-and-white PDFs, and running OCR to produce searchable PDFs. There are two main scripts:
 
 - **`scan2file`** — Python 3 script. Drives a physical scanner via SANE (`scanimage`), optimizes images (via ImageMagick `magick`), and OCRs via `pdfsandwich` (which wraps tesseract). Supports single-page and multi-page mode.
-- **`ocrscript`** — Bash script. Takes existing image/PDF files, converts them to a B/W PDF via `merge2pdfbw`, then OCRs via `pdfsandwich`. Moves originals to a `done/` subdirectory on success. Not tracked in git (`.gitignore`); only the local copy exists.
+- **`ocrscript`** — Bash script for file manager context menus: a thin wrapper around `scan2file -m ocr --no-review -t 60 --deskew`, writing `<first input>.bw.ocr.pdf` and moving the originals to `done/` on success. It used to rebuild the chain itself (merge2pdfbw + pdfsandwich) and missed fixes made in scan2file. Not tracked in git (`.gitignore`); only the local copy exists, and its tests in `tests/run` are skipped where it is absent.
 - **`merge2pdfbw`** — Bash script. Merges images/PDFs into one Group4 B/W PDF, `<first-input>.bw.pdf`. Inputs are copied to fixed names in a temp directory before magick sees them (brackets in a filename are subimage syntax to magick), and images are converted with `-units PixelsPerInch -density <dpi>` so the page keeps its real size — PNG stores pixels per *centimetre*. `-o out.pdf` names the output, `-f` allows replacing an existing one (without it: error). Before the threshold, alpha is removed and the page is levelled with `-level black,paper` (range at least `MIN_RANGE`=0.4) — not `-auto-level`, which counted the rasterized page's alpha channel into the range and blackened grey pages, and turned an empty sheet's noise into speckles.
 
 ## External dependencies
@@ -16,7 +16,8 @@ A CLI toolset for scanning documents, converting them to black-and-white PDFs, a
 - `imagemagick` / `magick` — image format conversion, B/W threshold optimization, and rotation; requires IMv7
 - `feh`, `display`, `eog`, or `xdg-open` — image preview during scanning (first found is used)
 - `pdfsandwich` — OCR orchestrator (wraps tesseract); used by all scripts
-- `merge2pdfbw` — merges images/PDFs into a single B/W PDF (ocrscript only); lives in this repo, needs poppler (`pdfseparate`, `pdfunite`)
+- `merge2pdfbw` — merges images/PDFs into a single B/W PDF (standalone); lives in this repo, needs poppler (`pdfseparate`, `pdfunite`)
+- `poppler` / `pdftoppm` — renders PDF inputs of `-m ocr` (ImageMagick 7.1.2 reads only the first page of a PDF)
 - `tesseract` — OCR engine (invoked by pdfsandwich)
 - `python-prompt_toolkit` — live autocomplete in filename prompt (optional; falls back to readline)
 - `chafa` — inline image page overview (optional; falls back to a character grid). Only produces a real image when the terminal speaks the kitty graphics protocol (ghostty) or sixel (foot); Alacritty supports neither.
@@ -169,20 +170,20 @@ Each page gets a unique, never-reused numeric id; page order lives in the page l
 **scan2file -m ocr FILE...:** instead of step 1, `load_input_pages()` turns every input into raw pages: copied to a fixed name in `input_NNN/` and converted there with `cwd` (brackets and `%` in names never reach magick; same basenames from two folders cannot collide). PDFs go through `pdftoppm -r <resolution> [-gray]` — ImageMagick 7.1.2 read only the first page of a PDF. Images are resampled from the dpi they claim to `-r` (claims below 150 dpi, typical for phone photos, count as `-r`), with `+adjoin` so a multi-page TIFF stays several pages. Greyscale pages are levelled (`level_arg()`, same rule as merge2pdfbw) so grey paper becomes white. From there the normal pipeline runs: review (`args.multi` forced on, `can_rescan=False`), overview, merge, OCR. `--no-review` skips review, overview and the terminal probe.
 
 **ocrscript:**
-1. Copy inputs to tmpdir
-2. `merge2pdfbw` on all inputs → `name.bw.pdf`
-3. `pdfsandwich -quiet -layout none -unpo '' -lang deu` → `name.bw.ocr.pdf`
-4. Move result to start directory; move originals to `done/`
+1. Check inputs; output name `<first>.bw.ocr`, with a timestamp if that exists
+2. `scan2file -m ocr --no-review -t 60 --deskew -o <name> -- <inputs>` (threshold 60 and deskew keep the results of the old chain, whose pdfsandwich ran unpaper; override with `THRESHOLD=` / `DESKEW=0`)
+3. Move originals to `done/`, only after success
 
 ## Language codes
 
-`scan2file` accepts `-l ger` (mapped internally to `deu` for tesseract/pdfsandwich). `ocrscript` hardcodes `deu`.
+`scan2file` accepts `-l ger` (mapped internally to `deu` for tesseract/pdfsandwich). `ocrscript` uses scan2file's default.
 
 ## Tests
 
 `./tests/run` exercises the whole scan flow without a scanner — `scanimage`,
-`feh` and `pdfsandwich` are stubbed in `tests/fakebin/`. Run it after touching
-`scan2file`; it exits non-zero on failure.
+`feh` and `pdfsandwich` are stubbed in `tests/fakebin/` — plus `-m ocr`,
+`merge2pdfbw` and (if present) `ocrscript`. Run it after touching any of them;
+it exits non-zero on failure.
 
 Scenarios run twice over, through pipes **and** through a real pseudo terminal.
 The pty half is not redundant: with a pipe `sys.stdin.isatty()` is false, so

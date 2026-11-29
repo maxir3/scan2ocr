@@ -10,8 +10,15 @@ of `PATH`; test pages are rendered with `magick` and cached in
 ./tests/run -v       # print the transcript of failing scenarios
 ```
 
-Exits non-zero if anything fails. Needs `magick` and `pdfinfo`; nothing else,
-and no scanner.
+Exits non-zero if anything fails. Needs `magick` and poppler (`pdfinfo`,
+`pdftoppm`, `pdfunite`, `pdfseparate`); nothing else, and no scanner.
+
+Besides the scan flow it covers `-m ocr`, `merge2pdfbw`, the config file,
+the document date for `--llm`, and `ocrscript` — the last only where the
+untracked script exists; otherwise it prints `skip`.
+
+Every scenario gets `SCAN2FILE_CONFIG` pointing into its own work directory,
+so a real `~/.config/scan2file.conf` cannot change what the tests see.
 
 ## Why two ways of driving the script
 
