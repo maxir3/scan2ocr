@@ -233,6 +233,21 @@ def pipe_scenarios(root, pages):
 		text, code = run_pipe(args, [], work, env)
 		check(name, text, code, expect=[expect], exit_code=1)
 
+	# Rejected by argparse itself, which exits with status 2
+	for name, args, expect in [
+		('rejects a resolution that is not a number', ['-o', 'X', '-r', '3OO'],
+		 r'not a whole number'),
+		('rejects an implausible resolution', ['-o', 'X', '-r', '5'],
+		 r'between 50 and 2400'),
+		('rejects a scan width that is not a number', ['-o', 'X', '-sw', 'A4'],
+		 r'not a number'),
+	]:
+		work = os.path.join(root, re.sub(r'\W+', '_', name))
+		os.makedirs(work, exist_ok=True)
+		env = make_env(work, pages)
+		text, code = run_pipe(args, [], work, env)
+		check(name, text, code, expect=[expect], exit_code=2)
+
 
 # --------------------------------------------------------------------------
 # Scenarios that need a real terminal: raw key reads, isatty, capability probe

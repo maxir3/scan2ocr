@@ -755,6 +755,27 @@ def ask_threshold(current):
 	return value
 
 
+# argparse types: a typo like "-r 3OO" used to reach scanimage, which then
+# failed on every attempt while the retry prompt asked for a document.
+def resolution_arg(text):
+	try:
+		value = int(text)
+	except ValueError:
+		raise argparse.ArgumentTypeError('not a whole number: %r' % text)
+	if not 50 <= value <= 2400:
+		raise argparse.ArgumentTypeError('must be between 50 and 2400 dpi')
+	return value
+
+def length_arg(text):
+	try:
+		value = float(text)
+	except ValueError:
+		raise argparse.ArgumentTypeError('not a number: %r' % text)
+	if not 0 < value <= 1000:
+		raise argparse.ArgumentTypeError('must be between 0 and 1000 mm')
+	return text	# passed on to scanimage as given
+
+
 parser = argparse.ArgumentParser(description='Scan and start OCR.')
 
 ## General Options ##
@@ -781,16 +802,19 @@ parser.add_argument('--keep-temp',
 parser.add_argument('-r',
 					'--resolution',
 					dest='resolution',
-					default='300',
+					type=resolution_arg,
+					default=300,
 					help='Resolution to use for scan (default: 300dpi)')
 parser.add_argument('-sh',
 					'--scanheight',
 					dest='height',
+					type=length_arg,
 					default='297',
 					help='Height of document (default: 297mm - A4)')
 parser.add_argument('-sw',
 					'--scanwidth',
 					dest='width',
+					type=length_arg,
 					default='210',
 					help='Width of document (default: 210mm - A4)')
 parser.add_argument('-p',
@@ -890,7 +914,7 @@ def scan_options(color):
 # Executes scanimage (sane)
 def scan(resolution, width, height, progress, target, color=False):
 	cmd = ['scanimage', '--format=' + TempFormat, '-d', device,
-	       '--resolution', resolution, '-x', width, '-y', height]
+	       '--resolution', str(resolution), '-x', width, '-y', height]
 	if progress:
 		cmd.append('-p')
 	cmd.extend(scan_options(color))
@@ -1315,7 +1339,7 @@ def main():
 		# PNM carries no resolution, so without -density magick assumes 72 dpi
 		# and a 300 dpi A4 scan becomes a 34x48 inch page (pdfsandwich then
 		# clamps it to A3). Group4 keeps the B/W PDF small; colour stays as is.
-		page_files = ['-density', args.resolution, '-units', 'PixelsPerInch']
+		page_files = ['-density', str(args.resolution), '-units', 'PixelsPerInch']
 		if not args.color:
 			page_files.extend(['-compress', 'Group4'])
 		page_files.extend(p.preview for p in pages)
