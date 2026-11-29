@@ -174,7 +174,9 @@ try:
 			text = document.text.strip()
 			if not text:
 				return
-			name, error = validate_output_name(text)
+			# The same normalisation the caller applies afterwards: "foo.pdf"
+			# was checked as foo.pdf.pdf and slipped past an existing foo.pdf
+			name, error = validate_output_name(strip_output_ext(text))
 			if error:
 				raise PTValidationError(message=error, cursor_position=len(document.text))
 			candidate = os.path.join(self.directory, name + self.suffix)
@@ -235,19 +237,35 @@ def ask_filename(message, directory, ext, default='', ignore=None):
 			readline.set_startup_hook()
 
 
+# Today's date, or the first of date_2, date_3, ... that is still free.
+# A plain date was returned unchecked, so pressing Enter on a day that
+# already had a scan ended the run with "Output file exists".
+def default_output_name(directory, ext):
+	base = datetime.now().strftime('%Y-%m-%d')
+	name, n = base, 1
+	while os.path.exists(os.path.join(directory, name + '.' + ext)):
+		n += 1
+		name = '%s_%d' % (base, n)
+	return name
+
+
 def prompt_filename(directory, ext):
 	"""Interactive filename prompt before scanning. Returns chosen name (no extension)."""
-	fallback = datetime.now().strftime('%Y-%m-%d')
 	while True:
 		try:
 			name = ask_filename('Output filename (without .' + ext + '): ', directory, ext)
 		except (KeyboardInterrupt, EOFError):
 			sys.exit('\nAborted.')
 		if not name:
-			return fallback
+			return default_output_name(directory, ext)
 		name, error = validate_output_name(strip_output_ext(name))
 		if error:
 			print(error + '.')
+			continue
+		# prompt_toolkit has already refused this live; the readline
+		# fallback has not, and the run would end at the check in main()
+		if os.path.exists(os.path.join(directory, name + '.' + ext)):
+			print('"' + name + '.' + ext + '" already exists — choose another name.')
 			continue
 		return name
 

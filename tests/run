@@ -297,6 +297,33 @@ def pty_scenarios(root, pages):
 	   expect=[r'Output:', r'(?s)\[Enter\] keep.*\[Enter\] keep'],
 	   reject=[r'(?s)(\[Enter\] keep.*){3}'])
 
+	print('\npty scenarios: filename prompt')
+
+	# Enter takes today's date. If that file existed, the run used to end
+	# with "Output file exists" right after the prompt.
+	import datetime
+	today = datetime.date.today().isoformat()
+	work = os.path.join(root, 'pty_prompt_default')
+	os.makedirs(work, exist_ok=True)
+	open(os.path.join(work, today + '.pdf'), 'w').close()
+	env = make_env(work, pages)
+	text, code = run_pty(['-m', 'scan'], [b'\r', b'\r'], work, env,
+	                     key_delay=1.0)
+	check('Enter in the filename prompt picks a free date name', text, code,
+	      expect=[r'Output:.*%s_2\.pdf' % today], exit_code=0)
+
+	# "X.pdf" was validated as X.pdf.pdf, so an existing X.pdf slipped
+	# through the live check and the run ended at the final one.
+	work = os.path.join(root, 'pty_prompt_ext')
+	os.makedirs(work, exist_ok=True)
+	open(os.path.join(work, 'X.pdf'), 'w').close()
+	env = make_env(work, pages)
+	text, code = run_pty(['-m', 'scan'], [b'X.pdf\r', b'\x15', b'Y\r', b'\r'],
+	                     work, env, key_delay=1.0)
+	check('an existing name typed with its extension is refused', text, code,
+	      expect=[r'already exists', r'Output:.*Y\.pdf'],
+	      reject=[r'Output file exists'], exit_code=0)
+
 	print('\npty scenarios: image viewer is opened only on demand')
 	for name, args, keys, expected_opens, extra in [
 		('viewer stays closed without [v]', ['-m', 'scan'], [b'\r'], 0, None),
