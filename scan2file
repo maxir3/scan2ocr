@@ -926,8 +926,14 @@ def length_arg(text):
 	return text	# passed on to scanimage as given
 
 
-# File types -m ocr reads
-InputFormats = ('pdf', 'png', 'jpg', 'jpeg', 'tif', 'tiff', 'pnm', 'pbm', 'pgm', 'ppm')
+# File types -m ocr reads, with the ImageMagick coder each one is read with.
+# The coder is forced rather than left to magick: it detects the format from
+# the content, so a file named .png that holds MVG, SVG or PostScript would
+# otherwise run through that coder or its delegate. PDFs go to pdftoppm.
+InputFormats = {
+	'pdf': None, 'png': 'png', 'jpg': 'jpeg', 'jpeg': 'jpeg', 'tif': 'tiff',
+	'tiff': 'tiff', 'pnm': 'pnm', 'pbm': 'pnm', 'pgm': 'pnm', 'ppm': 'pnm',
+}
 
 parser = argparse.ArgumentParser(description='Scan and start OCR.')
 
@@ -1311,6 +1317,7 @@ def load_input_pages(inputs, args, first_id):
 		work = os.path.join(_temp_dir, 'input_%03d' % number)
 		os.mkdir(work)
 		source = 'input.' + ext
+		coded = '%s:%s' % (InputFormats[ext], source)	# see InputFormats
 		try:
 			shutil.copyfile(path, os.path.join(work, source))
 		except OSError as e:
@@ -1327,10 +1334,10 @@ def load_input_pages(inputs, args, first_id):
 			# Images keep their physical size: resampled from what they
 			# claim to the target. Phone photos often claim 72 dpi or
 			# nothing, which would make a page several feet wide.
-			dpi = image_dpi(os.path.join(work, source))
+			dpi = image_dpi('%s:%s' % (InputFormats[ext], os.path.join(work, source)))
 			if dpi is None or dpi < 150:
 				dpi = args.resolution
-			cmd = ['magick', source, '-units', 'PixelsPerInch', '-density', '%g' % dpi,
+			cmd = ['magick', coded, '-units', 'PixelsPerInch', '-density', '%g' % dpi,
 			       '-resample', str(args.resolution),
 			       '-background', 'white', '-alpha', 'remove', '-alpha', 'off']
 			cmd += [] if args.color else ['-colorspace', 'Gray']

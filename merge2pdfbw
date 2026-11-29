@@ -155,10 +155,14 @@ for arg in "$@"; do
       append_pages_from_pdf "$f" "$DEFAULT_DPI" "$work"
       ;;
     jpg|jpeg|png|tif|tiff)
+      # The coder is forced to match the extension: magick detects the
+      # format from the content, so a .png holding MVG, SVG or PostScript
+      # would otherwise run through that coder or its delegate.
+      case "$ext" in jpg) coder=jpeg ;; tif) coder=tiff ;; *) coder="$ext" ;; esac
       copy="${work}/input.${ext}"
       cp -- "$f" "$copy"
-      dpi="$(normalize_dpi "$(get_image_dpi "$copy")")"
-      append_pages_from_image "$copy" "$dpi" "$work"
+      dpi="$(normalize_dpi "$(get_image_dpi "${coder}:${copy}")")"
+      append_pages_from_image "${coder}:${copy}" "$dpi" "$work"
       ;;
     *)
       die "Unsupported file type: $f (supported: pdf, jpg, jpeg, png, tif, tiff)"

@@ -607,6 +607,16 @@ def ocr_scenarios(root, pages):
 	      pdf_info(out) if os.path.exists(out) else 'no output', 0,
 	      expect=[r'Pages:\s+2'])
 
+	# magick picks its coder from the content, not the name: an SVG saved as
+	# .png ran through the SVG coder and the inkscape delegate
+	fake = os.path.join(work, 'fake.png')
+	with open(fake, 'w') as fh:
+		fh.write(FAKE_PNG_SVG)
+	text, code = run(['-o', 'O5', '-m', 'ocr', '--no-review', 'fake.png'])
+	check('-m ocr: an SVG named .png is refused, not rendered', text, code,
+	      expect=[r'cannot read.*fake\.png'], reject=[r'(?i)inkscape', r'Output:'],
+	      exit_code=1)
+
 	# Grey paper: levelled to white, so the page is not blackened
 	make('grey.png', page, '-colorspace', 'Gray', '+level', '45%,75%',
 	     '-units', 'PixelsPerInch', '-density', '75')
@@ -623,6 +633,8 @@ def ocr_scenarios(root, pages):
 # --------------------------------------------------------------------------
 
 MERGE = os.path.join(os.path.dirname(SCRIPT), 'merge2pdfbw')
+FAKE_PNG_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">'
+                '<text x="10" y="50">SVG</text></svg>')
 
 
 def pdf_info(path):
@@ -694,6 +706,15 @@ def merge_scenarios(root, pages):
 	text, code = merge(['a4.png'])
 	check('merge2pdfbw: an existing default output is refused', text, code,
 	      expect=[r'exists'], exit_code=1)
+
+	fake = os.path.join(work, 'fake.png')
+	with open(fake, 'w') as fh:
+		fh.write(FAKE_PNG_SVG)
+	text, code = merge(['fake.png'])
+	check('merge2pdfbw: an SVG named .png is refused, not rendered', text, code,
+	      reject=[r'(?i)inkscape', r'Done:'])
+	check('merge2pdfbw: ... and it fails', 'exit %d' % code, 0,
+	      expect=[r'exit [1-9]'])
 
 	# The PDF rasterization carries an alpha channel, and -auto-level counted
 	# it into the range: grey paper (a phone photo) stayed below the
