@@ -214,6 +214,37 @@ def pipe_scenarios(root, pages):
 	   ['-o', 'M', '-mu', '-m', 'scan', '--overview', 'off'], ['', 'q'],
 	   expect=[r'Output:'], reject=[r'\[v\] view'])
 
+	# atexit does not run when a signal kills the process, so closing the
+	# terminal (SIGHUP) or a plain kill (SIGTERM) left every scan of the
+	# session behind in /tmp/scanner_*.
+	import signal
+	for signame in ('SIGTERM', 'SIGHUP'):
+		work = os.path.join(root, 'signal_' + signame)
+		os.makedirs(work, exist_ok=True)
+		env = make_env(work, pages)
+		before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'scanner_*')))
+		proc = subprocess.Popen([SCRIPT, '-o', 'Sig', '-m', 'scan'], cwd=work,
+		                        env=env, stdin=subprocess.PIPE,
+		                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+		seen = b''
+		while b'[Enter] keep' not in seen:	# the prompt has no newline
+			chunk = os.read(proc.stdout.fileno(), 4096)
+			if not chunk:
+				break
+			seen += chunk
+		during = set(glob.glob(os.path.join(tempfile.gettempdir(), 'scanner_*'))) - before
+		proc.send_signal(getattr(signal, signame))
+		try:
+			proc.communicate(timeout=10)
+		except subprocess.TimeoutExpired:
+			proc.kill()
+			proc.communicate()
+		left = [d for d in during if os.path.exists(d)]
+		check('%s removes the temp files' % signame,
+		      'temp dirs during run: %d, left: %d, exit %s'
+		      % (len(during), len(left), proc.returncode), 0,
+		      expect=[r'during run: 1, left: 0, exit [1-9]'])
+
 	print('\nargument and error handling')
 	for name, args, expect in [
 		('rejects an empty output name', ['-o', '', '-m', 'scan'],

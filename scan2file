@@ -27,6 +27,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import sys
 import tempfile
 import termios
@@ -54,6 +55,16 @@ def _cleanup_temp_files():
 	shutil.rmtree(_temp_dir, ignore_errors=True)
 
 atexit.register(_cleanup_temp_files)
+
+# atexit only runs when Python exits on its own. SIGTERM (kill) and SIGHUP
+# (terminal closed) end the process without it and left every scan of the
+# session behind. Turning them into SystemExit lets finally blocks restore
+# the terminal and close the viewer, and atexit removes the temp files.
+def _exit_on_signal(signum, frame):
+	sys.exit(128 + signum)
+
+for _sig in (signal.SIGTERM, signal.SIGHUP):
+	signal.signal(_sig, _exit_on_signal)
 
 # Runs magick writing to stdout and stores the bytes ourselves. magick expands
 # format specifiers in *output filenames*, so "Rabatt 50%.pdf" would silently
