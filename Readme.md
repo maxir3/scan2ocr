@@ -178,12 +178,17 @@ On scanner error (e.g. feeder empty), the user is prompted to insert a document 
 # merge2pdfbw
 
 Merges images and PDFs into one black-and-white PDF, `<first-input>.bw.pdf`
-next to the first input:
+next to the first input, or the file given with `-o`. An existing output is
+only replaced with `-f`:
 
 ```bash
 ./merge2pdfbw scan1.jpg scan2.png letter.pdf     # -> scan1.bw.pdf
+./merge2pdfbw -o brief.pdf -f photo.jpg          # replace brief.pdf
 THRESHOLD=55% DEFAULT_DPI=300 ./merge2pdfbw photo.jpg
 ```
+
+Grey paper is levelled to white before the threshold, so phone photos work;
+an empty sheet stays empty instead of turning into noise.
 
 Each page keeps its own resolution; images without a usable one (phone photos
 often claim 72 dpi) are treated as `DEFAULT_DPI`. Needs ImageMagick and poppler.

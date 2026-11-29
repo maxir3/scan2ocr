@@ -591,6 +591,23 @@ def merge_scenarios(root, pages):
 	      pdf_info(out) if os.path.exists(out) else 'no output', 0,
 	      expect=[r'Pages:\s+4'])
 
+	# -o names the output; an existing file is not overwritten without -f
+	target = os.path.join(work, 'named.pdf')
+	text, code = merge(['-o', target, 'a4.png'])
+	check('merge2pdfbw: -o names the output', text, code,
+	      expect=[r'Done:.*named\.pdf'], exit_code=0)
+	text, code = merge(['-o', target, 'a4.png'])
+	check('merge2pdfbw: an existing output is refused', text, code,
+	      expect=[r'exists'], exit_code=1)
+	text, code = merge(['-f', '-o', target, 'a4.png'])
+	check('merge2pdfbw: -f overwrites it', text, code,
+	      expect=[r'Done:.*named\.pdf'], exit_code=0)
+
+	# Without -o the output follows the first input, and was overwritten too
+	text, code = merge(['a4.png'])
+	check('merge2pdfbw: an existing default output is refused', text, code,
+	      expect=[r'exists'], exit_code=1)
+
 	# The PDF rasterization carries an alpha channel, and -auto-level counted
 	# it into the range: grey paper (a phone photo) stayed below the
 	# threshold and the whole page came out black. Without alpha, plain

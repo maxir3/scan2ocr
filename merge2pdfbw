@@ -2,19 +2,34 @@
 # merge2pdfbw — merge images and PDFs into one black-and-white PDF.
 #
 # Every input page is rendered at its own resolution, converted to 1-bit B/W
-# and stored with Group4 compression. The result is written next to the first
-# input as <first-input-name>.bw.pdf, in the order the inputs were given.
+# and stored with Group4 compression. The result is written to -o, or next to
+# the first input as <first-input-name>.bw.pdf, in the order the inputs were
+# given. An existing output is only replaced with -f.
 set -Eeuo pipefail
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-if (($# < 1)); then
-  echo "Usage: $(basename -- "$0") file1 [file2 ...]   (pdf|jpg|jpeg|png|tif|tiff)"
+usage() {
+  echo "Usage: $(basename -- "$0") [-o out.pdf] [-f] file1 [file2 ...]   (pdf|jpg|jpeg|png|tif|tiff)"
+  echo "  -o out.pdf        output file (default: <first input>.bw.pdf next to it)"
+  echo "  -f                replace the output if it exists"
   echo "Env (optional):"
   echo "  DEFAULT_DPI=300   (fallback when an image carries no usable resolution)"
   echo "  THRESHOLD=60%     (B/W threshold, e.g. 55%, 60%, 65%)"
   exit 1
-fi
+}
+
+OUT_ARG=""
+FORCE=0
+while getopts ':o:fh' opt; do
+  case "$opt" in
+    o) OUT_ARG="$OPTARG" ;;
+    f) FORCE=1 ;;
+    *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+(($# >= 1)) || usage
 
 DEFAULT_DPI="${DEFAULT_DPI:-300}"
 THRESHOLD="${THRESHOLD:-60%}"
@@ -66,11 +81,19 @@ normalize_dpi() {
   fi
 }
 
-# Output name follows the first input.
-FIRST_ABS="$(abspath "$1")"
-OUTDIR="$(dirname -- "$FIRST_ABS")"
-FIRST_BASE="$(basename -- "$FIRST_ABS")"
-OUT="${OUTDIR}/${FIRST_BASE%.*}.bw.pdf"
+# Output name follows the first input, unless -o says otherwise.
+if [[ -n "$OUT_ARG" ]]; then
+  [[ "$OUT_ARG" == /* ]] || OUT_ARG="${STARTDIR}/${OUT_ARG}"
+  OUT="$OUT_ARG"
+else
+  FIRST_ABS="$(abspath "$1")"
+  FIRST_BASE="$(basename -- "$FIRST_ABS")"
+  OUT="$(dirname -- "$FIRST_ABS")/${FIRST_BASE%.*}.bw.pdf"
+fi
+[[ -d "$(dirname -- "$OUT")" ]] || die "Output directory does not exist: $(dirname -- "$OUT")"
+if [[ -e "$OUT" ]] && ((! FORCE)); then
+  die "Output exists: $OUT (use -f to replace it)"
+fi
 
 TMPDIR="$(mktemp -d -t pdfbw.XXXXXX)"
 trap 'rm -rf -- "$TMPDIR"' EXIT
@@ -188,7 +211,10 @@ echo "Processing ${page_no} page(s) in parallel (${JOBS} jobs)…"
 xargs -n2 -P "$JOBS" bash -c 'process_one "$1" "$2"' _ < "$PAGEMAP"
 
 # The zero-padded page numbers make the glob sort in input order.
+# Merged inside the temp directory and moved into place at the end, so a
+# failure never leaves a half-written file under the output name.
 echo "Merging to: $OUT"
-pdfunite src/src-*.out.pdf "$OUT"
+pdfunite src/src-*.out.pdf merged.pdf
+mv -f -- merged.pdf "$OUT"
 
 echo "Done: $OUT"

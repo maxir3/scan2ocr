@@ -8,7 +8,7 @@ A CLI toolset for scanning documents, converting them to black-and-white PDFs, a
 
 - **`scan2file`** — Python 3 script. Drives a physical scanner via SANE (`scanimage`), optimizes images (via ImageMagick `magick`), and OCRs via `pdfsandwich` (which wraps tesseract). Supports single-page and multi-page mode.
 - **`ocrscript`** — Bash script. Takes existing image/PDF files, converts them to a B/W PDF via `merge2pdfbw`, then OCRs via `pdfsandwich`. Moves originals to a `done/` subdirectory on success. Not tracked in git (`.gitignore`); only the local copy exists.
-- **`merge2pdfbw`** — Bash script. Merges images/PDFs into one Group4 B/W PDF, `<first-input>.bw.pdf`. Inputs are copied to fixed names in a temp directory before magick sees them (brackets in a filename are subimage syntax to magick), and images are converted with `-units PixelsPerInch -density <dpi>` so the page keeps its real size — PNG stores pixels per *centimetre*.
+- **`merge2pdfbw`** — Bash script. Merges images/PDFs into one Group4 B/W PDF, `<first-input>.bw.pdf`. Inputs are copied to fixed names in a temp directory before magick sees them (brackets in a filename are subimage syntax to magick), and images are converted with `-units PixelsPerInch -density <dpi>` so the page keeps its real size — PNG stores pixels per *centimetre*. `-o out.pdf` names the output, `-f` allows replacing an existing one (without it: error). Before the threshold, alpha is removed and the page is levelled with `-level black,paper` (range at least `MIN_RANGE`=0.4) — not `-auto-level`, which counted the rasterized page's alpha channel into the range and blackened grey pages, and turned an empty sheet's noise into speckles.
 
 ## External dependencies
 
