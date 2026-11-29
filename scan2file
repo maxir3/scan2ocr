@@ -351,11 +351,7 @@ def read_key(message):
 	_pending_input = _ESCAPE_SEQ.sub('', _pending_input)
 	if _pending_input:
 		char, _pending_input = _pending_input[0], _pending_input[1:]
-		if char in ('\r', '\n'):
-			print()
-			return ''
-		print(char)
-		return char.lower()
+		return _interpret_key(char)
 
 	if not sys.stdin.isatty():
 		line = sys.stdin.readline()
@@ -390,6 +386,13 @@ def read_key(message):
 	finally:
 		termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
 
+	return _interpret_key(char)
+
+
+# Shared by both key sources. In raw mode Ctrl-C and Ctrl-D are plain bytes,
+# no signal; that is as true for a key the probe collected as for one read
+# here, and the pending path once treated \x03 as an unknown key.
+def _interpret_key(char):
 	if char == '\x03':
 		raise KeyboardInterrupt
 	if char == '\x04':

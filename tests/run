@@ -400,6 +400,20 @@ def pty_scenarios(root, pages):
 	      expect=[r'Output:', r'(?s)\[Enter\] keep.*\[Enter\] keep'],
 	      reject=[r'(?s)(\[Enter\] keep.*){3}'])
 
+	# Ctrl-C typed while the probe has the terminal in raw mode arrives as a
+	# plain \x03 byte in the pending buffer, not as a signal. It used to be
+	# treated as an unknown key, and the script just kept waiting.
+	# Sent together with the DA1 reply, because that is the only moment the
+	# terminal is raw: before it, the line discipline eats \x03 as VINTR.
+	from harness import DA1_NO_GRAPHICS
+	work = os.path.join(root, 'pty_typeahead_ctrlc')
+	os.makedirs(work, exist_ok=True)
+	env = make_env(work, pages)
+	text, code = run_pty(['-o', 'T3', '-m', 'scan'], [], work, env,
+	                     da1=b'\x03' + DA1_NO_GRAPHICS, timeout=20)
+	check('Ctrl-C typed ahead aborts', text, code,
+	      expect=[r'Aborted'], reject=[r'Output:'], exit_code=1)
+
 	# Typed while page 2 is being scanned, i.e. after the probe. read_key()
 	# must not flush the terminal, or these vanish.
 	work = os.path.join(root, 'pty_typeahead_mid')
