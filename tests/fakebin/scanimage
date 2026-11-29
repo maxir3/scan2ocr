@@ -20,6 +20,11 @@ fi
 
 [[ -n "$FAKE_SCAN_DELAY" ]] && sleep "$FAKE_SCAN_DELAY"
 
+# The real scanimage writes its -p counter to stderr, \r-terminated
+if [[ " $* " == *" -p "* ]]; then
+	printf 'Progress: 0.0%%\rProgress: 50.0%%\rProgress: 100.0%%\r' >&2
+fi
+
 SRC="${FAKE_SCAN_DIR}/p${N}.pnm"
 [[ -f "$SRC" ]] || SRC="${FAKE_SCAN_DIR}/p1.pnm"
 cat "$SRC"

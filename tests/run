@@ -165,9 +165,15 @@ def pipe_scenarios(root, pages):
 	   pages_dir=paper, exit_code=1,
 	   expect=[r'looks blank'])
 
-	go('-p is still accepted',
+	# scanimage prints its progress counter to stderr, which scan() used to
+	# capture for the error message, so -p showed nothing at all.
+	go('-p shows the scan progress',
 	   ['-o', 'J3', '-p', '-m', 'scan'], [''],
-	   expect=[r'Output:'])
+	   expect=[r'Progress: 100\.0%', r'Output:'])
+
+	go('--no-progress shows none',
+	   ['-o', 'J4', '--no-progress', '-m', 'scan'], [''],
+	   expect=[r'Output:'], reject=[r'Progress:'])
 
 	# pdfsandwich rasterizes at its own default of 300 dpi unless told otherwise
 	work = os.path.join(root, 'resolution')

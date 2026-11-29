@@ -899,17 +899,47 @@ def scan(resolution, width, height, progress, target, color=False):
 	try:
 		with open(target, 'wb') as out:
 			p = Popen(cmd, stdin=DEVNULL, stdout=out, stderr=PIPE)
-			_, stderr = p.communicate()
+			errors, shown = forward_scan_progress(p.stderr)
+			p.wait()
+		if shown:
+			sys.stderr.write('\n')
 		if p.returncode == 0:
 			print('Scan done.')
 			return True
 		else:
-			print('Error (exit code %d): %s' % (
-				p.returncode, stderr.decode('utf-8', errors='replace').strip()))
+			print('Error (exit code %d): %s' % (p.returncode, errors))
 			return False
 	except OSError as e:
 		print('Error: ' + str(e))
 		return False
+
+
+# scanimage writes its -p counter to stderr, the same stream as its error
+# messages. Capturing all of stderr for the error text swallowed the counter,
+# so -p showed nothing. The "Progress: N%" pieces go to the terminal as they
+# arrive; everything else is kept for the error message.
+# Returns (error text, whether any progress was shown).
+def forward_scan_progress(stream):
+	pending = ''
+	other = []
+	shown = False
+	with stream:
+		while True:
+			chunk = os.read(stream.fileno(), 4096)
+			if not chunk:
+				break
+			pending += chunk.decode('utf-8', errors='replace')
+			*pieces, pending = re.split(r'[\r\n]', pending)
+			for piece in pieces:
+				if piece.startswith('Progress:'):
+					sys.stderr.write('\r' + piece + '   ')
+					sys.stderr.flush()
+					shown = True
+				elif piece.strip():
+					other.append(piece.strip())
+	if pending.strip():
+		other.append(pending.strip())
+	return ('\n'.join(other), shown)
 
 
 # Renders the preview/output image from the untouched raw scan.
